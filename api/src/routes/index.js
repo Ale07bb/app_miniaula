@@ -6,6 +6,7 @@ import leccionRoutes from './leccion.routes.js';
 import preguntaRoutes from './pregunta.routes.js';
 import inscripcionRoutes from './inscripcion.routes.js';
 import instructorRoutes from './instructor.routes.js';
+import { swaggerUi, swaggerSpec } from '../docs/swagger.js';
 
 const router = Router();
 
@@ -13,6 +14,9 @@ const router = Router();
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// Documentación interactiva Swagger UI en /api/docs (RT-B10)
+router.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Módulos de la API REST
 router.use('/auth', authRoutes);
