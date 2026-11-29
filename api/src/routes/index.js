@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import userRoutes from './user.routes.js';
+import cursoRoutes from './curso.routes.js';
+import leccionRoutes from './leccion.routes.js';
+import preguntaRoutes from './pregunta.routes.js';
+import inscripcionRoutes from './inscripcion.routes.js';
 
 const router = Router();
 
@@ -12,5 +16,9 @@ router.get('/health', (req, res) => {
 // Módulos de la API REST
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
+router.use('/cursos', cursoRoutes);
+router.use('/lecciones', leccionRoutes);
+router.use('/preguntas', preguntaRoutes);
+router.use('/inscripciones', inscripcionRoutes);
 
 export default router;
