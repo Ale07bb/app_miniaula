@@ -5,6 +5,7 @@ import cursoRoutes from './curso.routes.js';
 import leccionRoutes from './leccion.routes.js';
 import preguntaRoutes from './pregunta.routes.js';
 import inscripcionRoutes from './inscripcion.routes.js';
+import instructorRoutes from './instructor.routes.js';
 
 const router = Router();
 
@@ -20,5 +21,6 @@ router.use('/cursos', cursoRoutes);
 router.use('/lecciones', leccionRoutes);
 router.use('/preguntas', preguntaRoutes);
 router.use('/inscripciones', inscripcionRoutes);
+router.use('/instructor', instructorRoutes);
 
 export default router;
