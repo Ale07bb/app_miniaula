@@ -1,0 +1,2387 @@
+{
+  "info": {
+    "name": "MiniAula API",
+    "description": "Flujo ejecutable de punta a punta (R-06): crea su propio estudiante, curso, lecciones y preguntas, así puede correrse muchas veces. Ejecutar la colección completa en orden (Runner de Postman o `npx newman run postman/miniaula.postman_collection.json`) con la API levantada (`docker compose up --build`). Cada petición tiene pruebas; además, toda respuesta de error se valida contra el formato único (RT-B05).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Se ejecuta tras CADA petición (RT-B05): toda respuesta de error usa el formato único.",
+          "if (pm.response.code >= 400) {",
+          "  pm.test('Formato de error { error: { code, message, details } }', () => {",
+          "    const e = pm.response.json().error;",
+          "    pm.expect(e.code).to.be.a('string');",
+          "    pm.expect(e.message).to.be.a('string');",
+          "    pm.expect(e).to.have.property('details');",
+          "  });",
+          "}",
+          "pm.test('Responde en menos de 2 s', () => pm.expect(pm.response.responseTime).to.be.below(2000));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api"
+    },
+    {
+      "key": "tokenInstructor",
+      "value": ""
+    },
+    {
+      "key": "tokenEstudiante",
+      "value": ""
+    },
+    {
+      "key": "emailInstructor",
+      "value": ""
+    },
+    {
+      "key": "emailNuevo",
+      "value": ""
+    },
+    {
+      "key": "cursoId",
+      "value": ""
+    },
+    {
+      "key": "leccionId",
+      "value": ""
+    },
+    {
+      "key": "quizId",
+      "value": ""
+    },
+    {
+      "key": "preguntaId",
+      "value": ""
+    },
+    {
+      "key": "preguntaBorrableId",
+      "value": ""
+    },
+    {
+      "key": "cursoBorrableId",
+      "value": ""
+    },
+    {
+      "key": "leccionBorrableId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Sistema",
+      "description": "Salud de la API.",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Verificación de salud (usada para comprobar que la API levantó)",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Autenticación",
+      "description": "Crea un estudiante nuevo en cada ejecución (correo con marca de tiempo) y guarda los tokens. No hay logins fallidos a propósito: el rate limit (RT-B06) cuenta los intentos fallidos.",
+      "item": [
+        {
+          "name": "POST /auth/register (estudiante nuevo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Registrar un usuario (RF-01)",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Estudiante Postman\",\n  \"email\": \"{{emailNuevo}}\",\n  \"password\": \"password123\",\n  \"rol\": \"estudiante\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('emailNuevo', `postman${Date.now()}@estudiante.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Devuelve el usuario sin passwordHash', () => {",
+                  "  const u = pm.response.json().user;",
+                  "  pm.expect(u.email).to.eql(pm.collectionVariables.get('emailNuevo'));",
+                  "  pm.expect(u).to.not.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/register con campo no permitido → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Registrar un usuario (RF-01)",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Intruso\",\n  \"email\": \"intruso@estudiante.com\",\n  \"password\": \"password123\",\n  \"rol\": \"estudiante\",\n  \"esAdmin\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));",
+                  "pm.test('El detalle nombra el campo', () => pm.expect(pm.response.json().error.details).to.include('esAdmin: Campo no permitido'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/register (instructor nuevo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Registrar un usuario (RF-01)",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Instructor Postman\",\n  \"email\": \"{{emailInstructor}}\",\n  \"password\": \"password123\",\n  \"rol\": \"instructor\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Cuenta propia de la prueba: la colección no crea cursos con las cuentas del seed.",
+                  "pm.collectionVariables.set('emailInstructor', `postman${Date.now()}@instructor.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Rol instructor', () => pm.expect(pm.response.json().user.rol).to.eql('instructor'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (instructor nuevo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Iniciar sesión y obtener el token JWT (RF-02). Rate limit: solo cuentan los intentos fallidos",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailInstructor}}\",\n  \"password\": \"password123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Devuelve token', () => pm.expect(r.token).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenInstructor', r.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (estudiante nuevo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Iniciar sesión y obtener el token JWT (RF-02). Rate limit: solo cuentan los intentos fallidos",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailNuevo}}\",\n  \"password\": \"password123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Rol estudiante', () => pm.expect(r.user.rol).to.eql('estudiante'));",
+                  "pm.collectionVariables.set('tokenEstudiante', r.token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Perfil",
+      "description": "RF-03.",
+      "item": [
+        {
+          "name": "GET /users/me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Perfil del usuario autenticado (RF-03)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Sin passwordHash', () => pm.expect(pm.response.json()).to.not.have.property('passwordHash'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /users/me",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Actualizar el perfil (RF-03). nombre y email son obligatorios; password es opcional",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Estudiante Postman (editado)\",\n  \"email\": \"{{emailNuevo}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Nombre actualizado', () => pm.expect(pm.response.json().nombre).to.eql('Estudiante Postman (editado)'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /users/me sin token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Perfil del usuario autenticado (RF-03)",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Código UNAUTHORIZED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Catálogo público",
+      "description": "RF-04, RF-05, RN-05.",
+      "item": [
+        {
+          "name": "GET /cursos (paginado)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos?page=1&limit=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Catálogo público: solo cursos publicados (RF-04, RN-05)",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Paginación y solo publicados', () => {",
+                  "  pm.expect(r.cursos.length).to.be.at.most(5);",
+                  "  pm.expect(r).to.include.keys('total', 'page', 'totalPages');",
+                  "  r.cursos.forEach((c) => pm.expect(c.estado).to.eql('publicado'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /cursos/1 (temario sin contenido)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "1"
+              ]
+            },
+            "description": "Detalle del curso con temario SIN contenido ni preguntas (RF-05). Si es borrador/archivado solo lo ve su instructor dueño (enviando token); para el resto es 404",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Lecciones sin contenido', () => pm.response.json().lecciones.forEach((l) => pm.expect(l).to.not.have.property('contenido')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /cursos?nivel=Experto → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos?nivel=Experto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos"
+              ],
+              "query": [
+                {
+                  "key": "nivel",
+                  "value": "Experto"
+                }
+              ]
+            },
+            "description": "Catálogo público: solo cursos publicados (RF-04, RN-05)",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Instructor: curso, lecciones y preguntas",
+      "description": "RF-06..RF-09, RF-14, RN-05, RN-07. Crea su propio curso.",
+      "item": [
+        {
+          "name": "POST /cursos (nace en borrador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos"
+              ]
+            },
+            "description": "Crear un curso en borrador (RF-06)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Curso Postman\",\n  \"descripcion\": \"Curso creado por la colección de pruebas\",\n  \"categoria\": \"Pruebas\",\n  \"nivel\": \"Básico\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Estado borrador', () => pm.expect(r.estado).to.eql('borrador'));",
+                  "pm.collectionVariables.set('cursoId', r.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /cursos/{{cursoId}}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}"
+              ]
+            },
+            "description": "Editar el curso; exige el objeto completo (RF-06, RN-07)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Curso Postman\",\n  \"descripcion\": \"Curso creado por la colección de pruebas\",\n  \"categoria\": \"Pruebas\",\n  \"nivel\": \"Intermedio\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Nivel actualizado', () => pm.expect(pm.response.json().nivel).to.eql('Intermedio'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH estado publicado sin lecciones → 422",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "estado"
+              ]
+            },
+            "description": "Publicar, archivar o devolver a borrador (RF-07, RN-05). Publicar exige ≥ 1 lección y cuestionarios con preguntas (regla añadida)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"publicado\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Código COURSE_EMPTY', () => pm.expect(pm.response.json().error.code).to.eql('COURSE_EMPTY'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST lección de contenido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/lecciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "lecciones"
+              ]
+            },
+            "description": "Crear una lección al final del curso (RF-08, RN-07)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Introducción\",\n  \"tipo\": \"contenido\",\n  \"contenido\": \"Primer contenido del curso\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Orden 1', () => pm.expect(r.orden).to.eql(1));",
+                  "pm.collectionVariables.set('leccionId', r.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST lección de cuestionario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/lecciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "lecciones"
+              ]
+            },
+            "description": "Crear una lección al final del curso (RF-08, RN-07)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Cuestionario final\",\n  \"tipo\": \"cuestionario\",\n  \"notaMinima\": 70\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Orden 2', () => pm.expect(r.orden).to.eql(2));",
+                  "pm.collectionVariables.set('quizId', r.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH estado publicado con cuestionario vacío → 422",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "estado"
+              ]
+            },
+            "description": "Publicar, archivar o devolver a borrador (RF-07, RN-05). Publicar exige ≥ 1 lección y cuestionarios con preguntas (regla añadida)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"publicado\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Código QUIZ_WITHOUT_QUESTIONS', () => pm.expect(pm.response.json().error.code).to.eql('QUIZ_WITHOUT_QUESTIONS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /lecciones/{{quizId}}/preguntas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{quizId}}/preguntas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{quizId}}",
+                "preguntas"
+              ]
+            },
+            "description": "Añadir una pregunta a un cuestionario (RF-14, RN-02, RN-07). indiceCorrecto debe ser < opciones.length",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enunciado\": \"¿Qué palabra declara una constante?\",\n  \"opciones\": [\n    \"var\",\n    \"let\",\n    \"const\"\n  ],\n  \"indiceCorrecto\": 2\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('preguntaId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST pregunta borrable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{quizId}}/preguntas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{quizId}}",
+                "preguntas"
+              ]
+            },
+            "description": "Añadir una pregunta a un cuestionario (RF-14, RN-02, RN-07). indiceCorrecto debe ser < opciones.length",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enunciado\": \"Pregunta que se borra después\",\n  \"opciones\": [\n    \"Sí\",\n    \"No\"\n  ],\n  \"indiceCorrecto\": 0\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('preguntaBorrableId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST pregunta con índice fuera de rango → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{quizId}}/preguntas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{quizId}}",
+                "preguntas"
+              ]
+            },
+            "description": "Añadir una pregunta a un cuestionario (RF-14, RN-02, RN-07). indiceCorrecto debe ser < opciones.length",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enunciado\": \"Índice imposible\",\n  \"opciones\": [\n    \"a\",\n    \"b\"\n  ],\n  \"indiceCorrecto\": 5\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /preguntas/{{preguntaId}}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/preguntas/{{preguntaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "preguntas",
+                "{{preguntaId}}"
+              ]
+            },
+            "description": "Editar una pregunta con el objeto completo (RF-14, RN-07). Se vuelve a validar indiceCorrecto < opciones.length",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enunciado\": \"¿Qué palabra declara una constante en JavaScript?\",\n  \"opciones\": [\n    \"var\",\n    \"let\",\n    \"const\"\n  ],\n  \"indiceCorrecto\": 2\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /preguntas/{{preguntaBorrableId}} → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/preguntas/{{preguntaBorrableId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "preguntas",
+                "{{preguntaBorrableId}}"
+              ]
+            },
+            "description": "Eliminar una pregunta (RF-14, RN-07). No se permite borrar la última de un cuestionario de un curso publicado",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH orden invertido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/lecciones/orden",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "lecciones",
+                "orden"
+              ]
+            },
+            "description": "Reordenar con la lista COMPLETA de ids, sin repetidos (RF-09). RN-01 usa siempre el orden actual",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orden\": [{{quizId}}, {{leccionId}}]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El cuestionario queda primero', () => pm.expect(pm.response.json()[0].id).to.eql(Number(pm.collectionVariables.get('quizId'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH orden original",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/lecciones/orden",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "lecciones",
+                "orden"
+              ]
+            },
+            "description": "Reordenar con la lista COMPLETA de ids, sin repetidos (RF-09). RN-01 usa siempre el orden actual",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orden\": [{{leccionId}}, {{quizId}}]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El contenido vuelve primero', () => pm.expect(pm.response.json()[0].id).to.eql(Number(pm.collectionVariables.get('leccionId'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH orden incompleto → 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/lecciones/orden",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "lecciones",
+                "orden"
+              ]
+            },
+            "description": "Reordenar con la lista COMPLETA de ids, sin repetidos (RF-09). RN-01 usa siempre el orden actual",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orden\": [{{leccionId}}]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código INVALID_LESSON_ORDER', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_LESSON_ORDER'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /lecciones/{{leccionId}} (con video)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{leccionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{leccionId}}"
+              ]
+            },
+            "description": "Editar la lección (RF-08, RN-07); el tipo no cambia",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Introducción\",\n  \"contenido\": \"Primer contenido del curso\",\n  \"videoUrl\": \"https://youtu.be/bvxm389cYVI\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Guarda la URL del video', () => pm.expect(pm.response.json().videoUrl).to.include('youtu'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH estado publicado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "estado"
+              ]
+            },
+            "description": "Publicar, archivar o devolver a borrador (RF-07, RN-05). Publicar exige ≥ 1 lección y cuestionarios con preguntas (regla añadida)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"publicado\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Publicado', () => pm.expect(pm.response.json().estado).to.eql('publicado'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Estudiante: inscripción y aula",
+      "description": "RF-10..RF-15, RN-01..RN-04, RN-08, RT-B03.",
+      "item": [
+        {
+          "name": "POST /cursos/{{cursoId}}/inscripcion",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/inscripcion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "inscripcion"
+              ]
+            },
+            "description": "Inscribirse en un curso publicado (RF-11, RN-04)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST inscripción repetida → 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/inscripcion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "inscripcion"
+              ]
+            },
+            "description": "Inscribirse en un curso publicado (RF-11, RN-04)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código ALREADY_ENROLLED', () => pm.expect(pm.response.json().error.code).to.eql('ALREADY_ENROLLED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /cursos/{{cursoId}}/progreso",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/progreso",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "progreso"
+              ]
+            },
+            "description": "Progreso propio: todas las lecciones con desbloqueo, intentos y mejor nota; sin contenido (RF-13, RN-01, RN-08)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Solo la primera lección desbloqueada', () => pm.expect(pm.response.json().map((l) => l.desbloqueada)).to.eql([true, false]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET cuestionario bloqueado → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{quizId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{quizId}}"
+              ]
+            },
+            "description": "Abrir una lección (RF-10, RN-01, RN-02, RT-B03). Estudiante inscrito: 403 LESSON_LOCKED si la anterior no está completada y preguntas SIN indiceCorrecto. Instructor dueño (ADR-07): contenido y preguntas CON indiceCorrecto",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código LESSON_LOCKED', () => pm.expect(pm.response.json().error.code).to.eql('LESSON_LOCKED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /lecciones/{{leccionId}}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{leccionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{leccionId}}"
+              ]
+            },
+            "description": "Abrir una lección (RF-10, RN-01, RN-02, RT-B03). Estudiante inscrito: 403 LESSON_LOCKED si la anterior no está completada y preguntas SIN indiceCorrecto. Instructor dueño (ADR-07): contenido y preguntas CON indiceCorrecto",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Trae el contenido', () => pm.expect(pm.response.json().contenido).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /lecciones/{{leccionId}}/completar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{leccionId}}/completar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{leccionId}}",
+                "completar"
+              ]
+            },
+            "description": "Completar una lección de contenido (RF-12, RN-01, RT-B03). Idempotente; los cuestionarios responden 422",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET cuestionario desbloqueado (sin respuestas correctas)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{quizId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{quizId}}"
+              ]
+            },
+            "description": "Abrir una lección (RF-10, RN-01, RN-02, RT-B03). Estudiante inscrito: 403 LESSON_LOCKED si la anterior no está completada y preguntas SIN indiceCorrecto. Instructor dueño (ADR-07): contenido y preguntas CON indiceCorrecto",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('RN-02: sin indiceCorrecto', () => pm.response.json().preguntas.forEach((p) => pm.expect(p).to.not.have.property('indiceCorrecto')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /lecciones/{{quizId}}/intentos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{quizId}}/intentos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{quizId}}",
+                "intentos"
+              ]
+            },
+            "description": "Enviar un intento de cuestionario (RF-15, RN-01, RN-02, RN-03). Máximo 3; se guarda la mejor nota. La nota se calcula en el servidor",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"respuestas\": [{ \"preguntaId\": {{preguntaId}}, \"indiceSeleccionado\": 2 }]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Aprobado con 100', () => { pm.expect(r.aprobado).to.eql(true); pm.expect(r.nota).to.eql(100); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /inscripciones/mias",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/inscripciones/mias",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inscripciones",
+                "mias"
+              ]
+            },
+            "description": "Mis inscripciones con porcentaje de avance (RF-11, RN-08)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Curso al 100 %', () => {",
+                  "  const ins = pm.response.json().find((i) => i.cursoId === Number(pm.collectionVariables.get('cursoId')));",
+                  "  pm.expect(ins.progresoPorcentaje).to.eql(100);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Panel del instructor",
+      "description": "RF-16, RN-07.",
+      "item": [
+        {
+          "name": "GET /instructor/cursos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instructor/cursos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instructor",
+                "cursos"
+              ]
+            },
+            "description": "Mis cursos (todos los estados) con totalLecciones y totalInscripciones",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Incluye el curso creado', () => pm.expect(pm.response.json().map((c) => c.id)).to.include(Number(pm.collectionVariables.get('cursoId'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /instructor/cursos/{{cursoId}}/resumen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instructor/cursos/{{cursoId}}/resumen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instructor",
+                "cursos",
+                "{{cursoId}}",
+                "resumen"
+              ]
+            },
+            "description": "Panel de un curso propio: inscritos, completaron, progreso y nota promedio, avance por lección y lección de mayor caída (RF-16, RN-07)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('1 inscrito que completó', () => { pm.expect(r.inscritos).to.eql(1); pm.expect(r.completaron).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET resumen como estudiante → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instructor/cursos/{{cursoId}}/resumen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instructor",
+                "cursos",
+                "{{cursoId}}",
+                "resumen"
+              ]
+            },
+            "description": "Panel de un curso propio: inscritos, completaron, progreso y nota promedio, avance por lección y lección de mayor caída (RF-16, RN-07)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código FORBIDDEN', () => pm.expect(pm.response.json().error.code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Reglas de cierre",
+      "description": "RN-06 y R-08: con alumnos no se borra, se archiva; el inscrito conserva el curso.",
+      "item": [
+        {
+          "name": "DELETE curso con alumnos → 409",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}"
+              ]
+            },
+            "description": "Eliminar un curso sin inscritos (RF-06, RN-06). Con inscritos se archiva",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código COURSE_HAS_STUDENTS', () => pm.expect(pm.response.json().error.code).to.eql('COURSE_HAS_STUDENTS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH estado archivado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "estado"
+              ]
+            },
+            "description": "Publicar, archivar o devolver a borrador (RF-07, RN-05). Publicar exige ≥ 1 lección y cuestionarios con preguntas (regla añadida)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"archivado\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET curso archivado como inscrito",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}"
+              ]
+            },
+            "description": "Detalle del curso con temario SIN contenido ni preguntas (RF-05). Si es borrador/archivado solo lo ve su instructor dueño (enviando token); para el resto es 404",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Estado archivado', () => pm.expect(pm.response.json().estado).to.eql('archivado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET curso archivado sin sesión → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}"
+              ]
+            },
+            "description": "Detalle del curso con temario SIN contenido ni preguntas (RF-05). Si es borrador/archivado solo lo ve su instructor dueño (enviando token); para el resto es 404",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Código COURSE_NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('COURSE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /cursos/{{cursoId}}/inscripcion (abandonar) → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/inscripcion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "inscripcion"
+              ]
+            },
+            "description": "Ampliación al PDF: el estudiante abandona el curso; se borra su inscripción y su progreso",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /cursos/{{cursoId}}/inscripcion otra vez → 403",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}/inscripcion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}",
+                "inscripcion"
+              ]
+            },
+            "description": "Ya no está inscrito",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenEstudiante}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código NOT_ENROLLED', () => pm.expect(pm.response.json().error.code).to.eql('NOT_ENROLLED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /cursos/{{cursoId}} sin inscritos → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoId}}"
+              ]
+            },
+            "description": "RN-06: sin inscritos, el curso archivado se puede eliminar",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST curso borrable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos"
+              ]
+            },
+            "description": "Crear un curso en borrador (RF-06)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Curso borrable\",\n  \"descripcion\": \"Se crea y se elimina en la prueba\",\n  \"categoria\": \"Pruebas\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('cursoBorrableId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST lección borrable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoBorrableId}}/lecciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoBorrableId}}",
+                "lecciones"
+              ]
+            },
+            "description": "Crear una lección al final del curso (RF-08, RN-07)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Lección borrable\",\n  \"tipo\": \"contenido\",\n  \"contenido\": \"Se elimina\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('leccionBorrableId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /lecciones/{{leccionBorrableId}} → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lecciones/{{leccionBorrableId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lecciones",
+                "{{leccionBorrableId}}"
+              ]
+            },
+            "description": "Eliminar la lección, su progreso y reordenar el resto (RF-08). No se permite borrar la última de un curso publicado",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /cursos/{{cursoBorrableId}} → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cursos/{{cursoBorrableId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cursos",
+                "{{cursoBorrableId}}"
+              ]
+            },
+            "description": "Eliminar un curso sin inscritos (RF-06, RN-06). Con inscritos se archiva",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenInstructor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
