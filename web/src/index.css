@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    overflow-x: hidden;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 font-sans antialiased overflow-x-hidden selection:bg-indigo-500 selection:text-white;
+    /* `vh` primero como respaldo; `dvh` (altura real visible, sin la barra de direcciones móvil) la
+       sobrescribe en los navegadores que la soportan (Safari iOS 15.4+, Chrome 108+: web.dev/blog/viewport-units). */
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+}
+
+/* Mismo patrón vh→dvh para el contenedor raíz de App, los que restan el alto del Navbar (4rem) o un modal. */
+.min-h-app {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.min-h-app-content {
+  min-height: calc(100vh - 4rem);
+  min-height: calc(100dvh - 4rem);
+}
+
+.max-h-modal {
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+
+/* Scrollbar personalizada sutil */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
