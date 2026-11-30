@@ -1,7 +1,9 @@
-# MiniAula — Backend API REST
+# MiniAula
 
-API REST para la plataforma de cursos cortos **MiniAula** (LMS), con **Node.js 22**, **Express 5**, **JavaScript (ES Modules)**,
-**Sequelize 6**, **MySQL 8.4** y **Zod**. Proyecto final de Ingeniería Web 2.
+Plataforma de cursos cortos (LMS). Proyecto final de Ingeniería Web 2. El repositorio tiene dos aplicaciones:
+
+- `api/`: API REST con **Node.js 22**, **Express 5**, **JavaScript (ES Modules)**, **Sequelize 6**, **MySQL 8.4** y **Zod**.
+- `web/`: SPA con **React 19**, **Vite**, **Tailwind CSS**, **react-router-dom 7**, **React Hook Form** y **Axios**; en Docker la sirve **Nginx**.
 
 > Video de la defensa (5–8 min): _pendiente de enlazar_.
 
@@ -17,7 +19,8 @@ Requiere solo Docker Desktop abierto:
 docker compose up --build
 ```
 
-Levanta MySQL 8.4 (con volumen `mysql_data`) y la API en `http://localhost:3000`. Al arrancar, la API aplica las
+Levanta tres servicios: MySQL 8.4 (con volumen `mysql_data`), la API en `http://localhost:3000` y la aplicación web en
+`http://localhost:5173`. Al arrancar, la API aplica las
 **migraciones** y el **seed** (ambos idempotentes) y luego inicia el servidor. No hace falta crear ningún archivo `.env`:
 `docker-compose.yml` usa valores **de desarrollo** por defecto (`${VAR:-valor}`).
 
@@ -25,6 +28,7 @@ Para empezar desde cero: `docker compose down -v && docker compose up --build`.
 
 | Comprobación | URL |
 |---|---|
+| Aplicación web | `http://localhost:5173` |
 | Salud | `GET http://localhost:3000/api/health` |
 | Swagger UI | `http://localhost:3000/api/docs` |
 | Postman | importar `postman/miniaula.postman_collection.json` y ejecutarla completa (Runner) |
@@ -46,6 +50,7 @@ Opcionales: copiar `.env.example` a `.env` (junto a `docker-compose.yml`) para c
 | `DB_NAME`, `DB_PASSWORD` | `miniaula`, `dev_root_password` | Base de datos y contraseña de root |
 | `JWT_SECRET`, `JWT_EXPIRES_IN` | `dev_only_jwt_secret_change_me`, `24h` | Firma y expiración del token |
 | `CORS_ORIGIN` | `http://localhost:5173` | Único origen del frontend que recibe cabeceras CORS |
+| `VITE_API_URL` | `http://localhost:3000/api` | URL de la API que usa la web. Vite la fija **al compilar**: si cambia, hay que reconstruir con `--build` |
 | `LOGIN_RATE_LIMIT_MAX` | `10` | Intentos **fallidos** de login por 15 min (los exitosos no cuentan) |
 | `DB_HOST_PORT` | `3306` | Puerto del host para MySQL (cámbialo si el 3306 está ocupado) |
 | `NODE_ENV` | `production` | Entorno |
@@ -60,6 +65,15 @@ npm install
 npm run migrate          # aplica las migraciones pendientes (Umzug)
 npm run seed             # carga datos de prueba si la BD está vacía
 npm run dev              # servidor con recarga
+```
+
+La web, en otra terminal (usa **pnpm**):
+
+```bash
+cd web
+cp .env.example .env     # VITE_API_URL=http://localhost:3000/api
+pnpm install
+pnpm dev                 # http://localhost:5173
 ```
 
 ### Prueba de humo
